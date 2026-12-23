@@ -50,7 +50,7 @@ SCAN_REASONS = {
 }
 
 bp = Blueprint("api", __name__, url_prefix=API)
-limiter = Limiter(key_func=get_remote_address)  # limits are set per route; storage set in create_app
+limiter = Limiter(key_func=get_remote_address)
 _hasher = PasswordHasher()
 
 
@@ -65,7 +65,7 @@ def fail(status: int, code: str, message: str) -> None:
 
 
 def _aware(moment: datetime) -> datetime:
-    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)  # SQLite drops tzinfo
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
 
 
 def _iso(moment: datetime | None) -> str | None:
@@ -93,7 +93,6 @@ def _deny(target_type: str, target_id: Any) -> None:
 
 
 def authorize(*roles: str, allow_pending_password: bool = False) -> Callable:
-    """Deny by default: authenticated, correct role, and not blocked by a temporary password."""
     def decorator(view: Callable) -> Callable:
         @wraps(view)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
@@ -382,7 +381,7 @@ def face_check(session_id: int):
         student_id = int(request.form.get("student_id", ""))
     except ValueError:
         fail(400, "validation_error", "student_id must be an integer")
-    image = _read_image()  # any client-sent "attempt" field is ignored: counts live on the server
+    image = _read_image()
     engine = current_app.config["FACE_ENGINE"]
     if engine is None:
         fail(503, "face_engine_unavailable", "Face recognition is not configured on this server")
@@ -393,7 +392,6 @@ def face_check(session_id: int):
                                                     FaceAttempt.student_id == student_id))
     if counter is None:
         fail(409, "scan_required", "Scan the student's QR code first")
-    # Atomic check-and-increment: concurrent requests cannot exceed the limit.
     updated = g.db.execute(update(FaceAttempt).where(
         FaceAttempt.id == counter.id, FaceAttempt.attempts < attendance.MAX_FACE_ATTEMPTS
     ).values(attempts=FaceAttempt.attempts + 1))
@@ -474,7 +472,7 @@ def deactivate_user(user_id: int):
     if user is None:
         fail(404, "not_found", "User not found")
     user.is_active = False
-    if user.role == "student":  # data retention: remove face templates for deactivated students
+    if user.role == "student":
         student = g.db.scalar(select(Student).where(Student.user_id == user.id))
         if student is not None:
             for template in g.db.scalars(select(FaceTemplate).where(FaceTemplate.student_id == student.id)):
@@ -490,7 +488,7 @@ def reissue_qr(student_id: int):
     student = g.db.get(Student, student_id)
     if student is None:
         fail(404, "not_found", "Student not found")
-    student.qr_version += 1  # invalidates every QR code issued before this
+    student.qr_version += 1
     _audit("qr.reissued", "student", student.id, {"qr_version": student.qr_version})
     g.db.commit()
     return jsonify({"student_id": student.id, "qr_version": student.qr_version})
@@ -595,7 +593,6 @@ def face_enrolment():
             vectors.append(engine.analyse(image))
         except FaceError as err:
             fail(422, err.code, str(err))
-    # Originals are never stored; only encrypted embeddings are kept, replacing any earlier set.
     g.db.execute(delete(FaceTemplate).where(FaceTemplate.student_id == student.id))
     for vector in vectors:
         g.db.add(FaceTemplate(student_id=student.id,
@@ -625,7 +622,6 @@ def face_only(session_id: int):
     engine = current_app.config["FACE_ENGINE"]
     if engine is None:
         fail(503, "face_engine_unavailable", "Face recognition is not configured on this server")
-    # Candidates are the enrolled students of THIS course only.
     rows = g.db.execute(select(Student.id, FaceTemplate.embedding_encrypted)
                         .join(Enrolment, Enrolment.student_id == Student.id)
                         .join(FaceTemplate, FaceTemplate.student_id == Student.id)
@@ -741,7 +737,6 @@ def _admin_course(course_id: int) -> Course:
 
 
 def _enrol_student(course: Course, registration: str) -> str:
-    """Returns enrolled, already_enrolled or not_found. Flushes so duplicates in one import are seen."""
     student = g.db.scalar(select(Student).where(Student.registration_number == registration))
     if student is None:
         return "not_found"
@@ -846,11 +841,11 @@ def _report_filters() -> dict[str, Any]:
     }
     end = _parse_date("to")
     if end is not None:
-        f["to"] = end + timedelta(days=1)  # the end date is inclusive
+        f["to"] = end + timedelta(days=1)
     if g.user.role == "lecturer":
         f["lecturer_id"] = g.user.id
         if f["course_id"] is not None:
-            _owned_course(f["course_id"])  # denies and audits another lecturer's course
+            _owned_course(f["course_id"])
     return f
 
 
@@ -921,7 +916,6 @@ def _build_report(f: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[st
 
 
 def _csv_safe(value: Any) -> Any:
-    """Neutralise spreadsheet formula injection in text cells."""
     if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
         return "'" + value
     return value
@@ -1013,11 +1007,11 @@ def create_app(overrides: dict[str, Any] | None = None) -> Flask:
     app.config["FERNET"] = Fernet(app.config["FACE_TEMPLATE_KEY"].encode())
 
     url = app.config["DATABASE_URL"]
-    if url == "sqlite://":  # in-memory database shared across the request threads
+    if url == "sqlite://":
         engine = create_engine(url, poolclass=StaticPool, connect_args={"check_same_thread": False})
     else:
         engine = create_engine(url)
-    Base.metadata.create_all(engine)  # development and tests; production uses Alembic
+    Base.metadata.create_all(engine)
     app.config["SESSION_FACTORY"] = sessionmaker(bind=engine, expire_on_commit=False)
 
     if app.config["FACE_ENGINE"] is None:
@@ -1025,7 +1019,7 @@ def create_app(overrides: dict[str, Any] | None = None) -> Flask:
             from .insightface_engine import InsightFaceEngine
             app.config["FACE_ENGINE"] = InsightFaceEngine()
         except ImportError:
-            app.config["FACE_ENGINE"] = None  # face endpoints then answer 503
+            app.config["FACE_ENGINE"] = None
 
     limiter.init_app(app)
     app.register_blueprint(bp)
@@ -1063,7 +1057,7 @@ def create_app(overrides: dict[str, Any] | None = None) -> Flask:
     @app.after_request
     def _refresh_idle_session(resp):
         if g.get("user") is not None and request.cookies.get("access_token"):
-            _set_access_cookie(resp, g.user)  # sliding 30-minute idle window
+            _set_access_cookie(resp, g.user)
         return resp
 
     @app.after_request
@@ -1094,7 +1088,6 @@ def create_app(overrides: dict[str, Any] | None = None) -> Flask:
         try:
             creds = seed_demo(db)
         except RuntimeError:
-            # Demo data exists from an earlier run: make sure the walkthrough student is usable.
             ensure_login_student(db)
             print("Demo data already existed. Reset the UG22CSC1043 account to the demo password.")
             creds = {"password": DEMO_PASSWORD}
@@ -1106,5 +1099,25 @@ def create_app(overrides: dict[str, Any] | None = None) -> Flask:
         print("  lecturers:           LEC-001, LEC-002")
         print("  students:            NWU/CS/2024/001 to NWU/CS/2024/011")
         print(f"  password for all demo accounts: {creds['password']}")
+
+    # >>> AUTO-SEED HOOK <<<
+    # On a fresh database (e.g. Render Free tier, which has no Shell access), seed the
+    # demo accounts automatically so the live app is usable immediately.
+    # Skipped for tests (which pass overrides and seed explicitly) and for production.
+    _is_test = overrides is not None
+    if app.config["APP_ENV"] != "production" and not _is_test:
+        try:
+            _seed_db = app.config["SESSION_FACTORY"]()
+            try:
+                if _seed_db.scalar(select(func.count(User.id))) == 0:
+                    try:
+                        seed_demo(_seed_db)
+                        app.logger.warning("Auto-seeded demo accounts on first boot")
+                    except Exception as exc:  # pragma: no cover - defensive
+                        app.logger.warning("Auto-seed skipped: %s", exc)
+            finally:
+                _seed_db.close()
+        except Exception as exc:  # pragma: no cover - defensive
+            app.logger.warning("Auto-seed failed: %s", exc)
 
     return app
