@@ -7,3 +7,15 @@ gunicorn>=21
 PyJWT>=2.0
 
 argon2-cffi>=23.1
+
+Flask>=3.0
+
+PyJWT>=2.0
+
+argon2-cffi>=23.1
+
+qrcode>=7.4
+
+pillow>=10.0
+
+gunicorn>=21
