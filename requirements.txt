@@ -5,3 +5,5 @@ pytest>=8
 gunicorn>=21
 
 PyJWT>=2.0
+
+argon2-cffi>=23.1
