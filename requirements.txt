@@ -1,0 +1,5 @@
+sqlalchemy>=2.0
+cryptography>=42
+pytest>=8
+
+gunicorn>=21
